@@ -171,7 +171,8 @@ class GraficadorApp:
         frame = ttk.Frame(parent)
         frame.pack(fill=tk.X, pady=5)
         ttk.Label(frame, text=label).pack(anchor="w")
-        scale = ttk.Scale(frame, from_=min_val, to=max_val, variable=variable, orient='horizontal', command=lambda x: self.plot_graph())
+        # Sin auto-redraw para mejor rotación. Usar botón "Actualizar Gráfico"
+        scale = ttk.Scale(frame, from_=min_val, to=max_val, variable=variable, orient='horizontal')
         scale.pack(fill=tk.X)
         return scale
 
@@ -348,8 +349,9 @@ class GraficadorApp:
                 v_start = resolve_limit(v_start_val, R)
                 v_end = resolve_limit(v_end_val, R)
                 
-                u = np.linspace(u_start, u_end, 50)
-                v = np.linspace(v_start, v_end, 50)
+                # Resolución reducida para mejor rendimiento de rotación
+                u = np.linspace(u_start, u_end, 35)
+                v = np.linspace(v_start, v_end, 35)
                 u, v = np.meshgrid(u, v)
 
                 local_dict = {'np': np, 'u': u, 'v': v, 'R': R, 'r': r}
