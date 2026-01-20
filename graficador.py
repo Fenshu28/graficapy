@@ -7,12 +7,16 @@ import numpy as np
 class GraficadorApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Graficador Paramétrico 3D")
+        self.root.title("Graficador Paramétrico 3D - Multi-Función")
         self.root.geometry("1150x800")
 
         # Configuración de estilo
         style = ttk.Style()
         style.theme_use('clam')
+
+        # Lista de capas de funciones
+        self.function_layers = []
+        self.layer_colors = ['viridis', 'plasma', 'inferno', 'cividis', 'twilight', 'coolwarm']
 
         # Definición de Presets (Formas Predefinidas)
         self.presets = {
@@ -37,23 +41,23 @@ class GraficadorApp:
                 "y": "(R + (v/2) * np.cos(u/2)) * np.sin(u)",
                 "z": "(v/2) * np.sin(u/2)",
                 "u_range": (0, 2 * np.pi),
-                "v_range": (-1, 1), # v actúa como el ancho de la cinta aquí
-                "desc": "Superficie con una sola cara y un solo borde. Parámetro 'v' es el ancho (-1 a 1)."
+                "v_range": (-1, 1),
+                "desc": "Superficie con una sola cara y un solo borde."
             },
-            "Botella de Klein (Figura 8)": {
+            "Botella de Klein": {
                 "x": "(R + np.cos(u/2) * np.sin(v) - np.sin(u/2) * np.sin(2*v)) * np.cos(u)",
                 "y": "(R + np.cos(u/2) * np.sin(v) - np.sin(u/2) * np.sin(2*v)) * np.sin(u)",
                 "z": "np.sin(u/2) * np.sin(v) + np.cos(u/2) * np.sin(2*v)",
                 "u_range": (0, 2 * np.pi),
                 "v_range": (0, 2 * np.pi),
-                "desc": "Superficie no orientable (como Möbius) pero cerrada."
+                "desc": "Superficie no orientable cerrada."
             },
             "Cilindro": {
                 "x": "R * np.cos(u)",
                 "y": "R * np.sin(u)",
                 "z": "v",
                 "u_range": (0, 2 * np.pi),
-                "v_range": (-2, 2), # v es la altura
+                "v_range": (-2, 2),
                 "desc": "Tubo recto."
             },
             "Cono": {
@@ -64,19 +68,19 @@ class GraficadorApp:
                 "v_range": (-2, 2),
                 "desc": "Base circular que se estrecha a un punto."
             },
-             "Helicoidal (Resorte)": {
+            "Helicoidal": {
                 "x": "u * np.cos(v)",
                 "y": "u * np.sin(v)",
                 "z": "v",
-                "u_range": (0, "R"), # Radio dinamico
-                "v_range": (0, 4 * np.pi), # Altura/Vueltas
-                "desc": "Superficie en forma de hélice o escalera de caracol."
+                "u_range": (0, "R"),
+                "v_range": (0, 4 * np.pi),
+                "desc": "Superficie en forma de hélice."
             }
         }
 
         # --- Panel de Control (Izquierda) ---
         control_frame = ttk.Frame(root, padding="10")
-        control_frame.pack(side=tk.LEFT, fill=tk.Y)
+        control_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=False)
 
         # -- Header y Tutorial --
         header_frame = ttk.Frame(control_frame)
@@ -84,22 +88,7 @@ class GraficadorApp:
         ttk.Label(header_frame, text="Graficador 3D", font=("Arial", 14, "bold")).pack(side=tk.LEFT)
         ttk.Button(header_frame, text="?", width=3, command=self.show_help_window).pack(side=tk.RIGHT)
 
-        # -- Sección de Presets --
-        ttk.Label(control_frame, text="Seleccionar Figura:", font=("Arial", 10, "bold")).pack(anchor="w")
-        self.preset_var = tk.StringVar()
-        self.combo_presets = ttk.Combobox(control_frame, textvariable=self.preset_var, state="readonly")
-        self.combo_presets['values'] = list(self.presets.keys())
-        self.combo_presets.pack(fill=tk.X, pady=5)
-        self.combo_presets.bind("<<ComboboxSelected>>", self.load_preset)
-        self.combo_presets.current(0) # Seleccionar Toro por defecto
-
-        self.lbl_desc = ttk.Label(control_frame, text="", wraplength=250, font=("Arial", 9, "italic"))
-        self.lbl_desc.pack(fill=tk.X, pady=(0, 10))
-
-        separator = ttk.Separator(control_frame, orient='horizontal')
-        separator.pack(fill='x', pady=10)
-
-        # -- Sliders --
+        # -- Sliders Globales --
         ttk.Label(control_frame, text="Parámetros Globales (R, r)", font=("Arial", 10, "bold")).pack(anchor="w")
         self.r_major_val = tk.DoubleVar(value=3.0)
         self.r_minor_val = tk.DoubleVar(value=1.0)
@@ -107,32 +96,46 @@ class GraficadorApp:
         self.create_slider(control_frame, "Grosor / Detalle (r)", self.r_minor_val, 0.1, 5.0)
 
         # -- Zoom --
-        self.zoom_val = tk.DoubleVar(value=1.0) # 1.0 = 100%
+        self.zoom_val = tk.DoubleVar(value=1.0)
         self.create_slider(control_frame, "Zoom", self.zoom_val, 0.2, 3.0)
+
+        separator1 = ttk.Separator(control_frame, orient='horizontal')
+        separator1.pack(fill='x', pady=15)
+
+        # -- Sección de Funciones (Scrollable) --
+        ttk.Label(control_frame, text="Funciones", font=("Arial", 10, "bold")).pack(anchor="w")
+        
+        # Frame con Canvas y Scrollbar para funciones
+        functions_container = ttk.Frame(control_frame)
+        functions_container.pack(fill=tk.BOTH, expand=True, pady=5)
+        
+        self.functions_canvas = tk.Canvas(functions_container, height=200, bg="#f5f5f5")
+        scrollbar = ttk.Scrollbar(functions_container, orient="vertical", command=self.functions_canvas.yview)
+        self.scrollable_frame = ttk.Frame(self.functions_canvas)
+        
+        self.scrollable_frame.bind(
+            "<Configure>",
+            lambda e: self.functions_canvas.configure(scrollregion=self.functions_canvas.bbox("all"))
+        )
+        
+        self.functions_canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
+        self.functions_canvas.configure(yscrollcommand=scrollbar.set)
+        
+        self.functions_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Botón Agregar Función
+        ttk.Button(control_frame, text="+ Agregar Función", command=self.add_function_layer).pack(fill=tk.X, pady=5)
 
         separator2 = ttk.Separator(control_frame, orient='horizontal')
         separator2.pack(fill='x', pady=15)
 
-        # -- Ecuaciones --
-        ttk.Label(control_frame, text="Ecuaciones Paramétricas", font=("Arial", 10, "bold")).pack(anchor="w")
-        self.entry_x = self.create_input(control_frame, "x(u, v) =")
-        self.entry_y = self.create_input(control_frame, "y(u, v) =")
-        self.entry_z = self.create_input(control_frame, "z(u, v) =")
-        
-        # Rangos u, v (ocultos visualmente por simplicidad, fijos en código o editables si se desea avanzado)
-        # Para mantenerlo simple para el usuario, usaremos logica interna basada en el preset, 
-        # o default 0-2pi si editan manual.
-        self.current_u_range = (0, 2*np.pi)
-        self.current_v_range = (0, 2*np.pi)
-
+        # Botón Graficar
         self.btn_plot = ttk.Button(control_frame, text="Actualizar Gráfico", command=self.plot_graph)
-        self.btn_plot.pack(pady=10, fill=tk.X)
-
-        separator3 = ttk.Separator(control_frame, orient='horizontal')
-        separator3.pack(fill='x', pady=15)
+        self.btn_plot.pack(pady=5, fill=tk.X)
 
         # -- Vistas --
-        ttk.Label(control_frame, text="Vistas Rápidas", font=("Arial", 10, "bold")).pack(anchor="w", pady=(0,5))
+        ttk.Label(control_frame, text="Vistas Rápidas", font=("Arial", 10, "bold")).pack(anchor="w", pady=(10,5))
         views_frame = ttk.Frame(control_frame)
         views_frame.pack(fill=tk.X)
         ttk.Button(views_frame, text="Top", command=lambda: self.set_view(90, -90)).grid(row=0, column=1, padx=2, pady=2)
@@ -157,8 +160,12 @@ class GraficadorApp:
         self.canvas = FigureCanvasTkAgg(self.fig, master=plot_frame)
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-        # Cargar preset inicial
-        self.load_preset(None)
+        # Agregar 2 funciones por defecto
+        self.add_function_layer(preset="Toro (Donut)")
+        self.add_function_layer(preset="Esfera", scale_factor=0.5)
+        
+        # Graficar inicial
+        self.plot_graph()
 
     def create_slider(self, parent, label, variable, min_val, max_val):
         frame = ttk.Frame(parent)
@@ -168,13 +175,83 @@ class GraficadorApp:
         scale.pack(fill=tk.X)
         return scale
 
-    def create_input(self, parent, label_text):
+    def add_function_layer(self, preset=None, scale_factor=1.0):
+        layer_index = len(self.function_layers)
+        color = self.layer_colors[layer_index % len(self.layer_colors)]
+        
+        # Frame para esta capa
+        layer_frame = ttk.LabelFrame(self.scrollable_frame, text=f"Función {layer_index + 1}", padding=5)
+        layer_frame.pack(fill=tk.X, pady=5, padx=5)
+
+        # Checkbox de visibilidad
+        visible_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(layer_frame, text="Visible", variable=visible_var, command=self.plot_graph).pack(anchor="w")
+
+        # Entradas de ecuaciones
+        entry_x = self.create_layer_input(layer_frame, "x(u,v) =")
+        entry_y = self.create_layer_input(layer_frame, "y(u,v) =")
+        entry_z = self.create_layer_input(layer_frame, "z(u,v) =")
+
+        # Rangos por defecto
+        u_range = (0, 2*np.pi)
+        v_range = (0, 2*np.pi)
+
+        # Si se especifica un preset, cargar ecuaciones
+        if preset and preset in self.presets:
+            data = self.presets[preset]
+            
+            # Aplicar scale_factor si es diferente de 1
+            if scale_factor != 1.0:
+                # Para esfera pequeña, modificamos R
+                x_eq = data["x"].replace("R", f"({scale_factor}*R)")
+                y_eq = data["y"].replace("R", f"({scale_factor}*R)")
+                z_eq = data["z"].replace("R", f"({scale_factor}*R)")
+            else:
+                x_eq = data["x"]
+                y_eq = data["y"]
+                z_eq = data["z"]
+            
+            entry_x.insert(0, x_eq)
+            entry_y.insert(0, y_eq)
+            entry_z.insert(0, z_eq)
+            u_range = data["u_range"]
+            v_range = data["v_range"]
+
+        # Botón Eliminar
+        btn_remove = ttk.Button(layer_frame, text="− Eliminar", 
+                                command=lambda: self.remove_function_layer(layer_index))
+        btn_remove.pack(fill=tk.X, pady=5)
+
+        # Guardar capa
+        layer_data = {
+            'frame': layer_frame,
+            'visible': visible_var,
+            'entry_x': entry_x,
+            'entry_y': entry_y,
+            'entry_z': entry_z,
+            'u_range': u_range,
+            'v_range': v_range,
+            'color': color,
+            'index': layer_index
+        }
+        self.function_layers.append(layer_data)
+
+    def create_layer_input(self, parent, label_text):
         frame = ttk.Frame(parent)
-        frame.pack(fill=tk.X, pady=5)
-        ttk.Label(frame, text=label_text).pack(anchor="w")
+        frame.pack(fill=tk.X, pady=2)
+        ttk.Label(frame, text=label_text, width=10).pack(side=tk.LEFT)
         entry = ttk.Entry(frame)
-        entry.pack(fill=tk.X)
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         return entry
+
+    def remove_function_layer(self, index):
+        # Buscar y eliminar la capa por índice
+        for i, layer in enumerate(self.function_layers):
+            if layer['index'] == index:
+                layer['frame'].destroy()
+                self.function_layers.pop(i)
+                self.plot_graph()
+                break
 
     def show_help_window(self):
         top = tk.Toplevel(self.root)
@@ -190,22 +267,24 @@ class GraficadorApp:
         
         txt_tut = tk.Text(frame_tut, wrap=tk.WORD, padx=10, pady=10, bg="#f0f0f0", relief="flat")
         txt_tut.pack(expand=True, fill='both')
-        msg = """COMO USAR EL GRAFICADOR PARAMÉTRICO:
+        msg = """GRAFICADOR PARAMÉTRICO:
 
 1. Ecuaciones Paramétricas:
-   Las superficies 3D se definen mediante 3 funciones x, y, z
-   que dependen de dos parámetros: u y v.
+   Cada función define una superficie 3D mediante
+   x(u,v), y(u,v), z(u,v).
 
-2. Variables Disponibles:
-   - u, v : Las coordenadas que recorren la superficie.
-   - R : Slider Radio General.
-   - r : Slider Detalle/Grosor.
-   - np : Librería Numpy (np.sin, np.cos, etc.)
+2. Variables:
+   - u, v : Parámetros de la superficie
+   - R : Radio / Escala (slider)
+   - r : Grosor / Detalle (slider)
+   - np : Librería Numpy
 
-3. Controles:
-   - Zoom: Mueve el slider para acercar/alejar.
-   - Vistas: Presionar botones para rotar cámara.
-   - Presets: Elige figuras predefinidas.
+3. Múltiples Funciones:
+   - Usa "+ Agregar Función" para crear capas
+   - Cada capa tiene su propio color
+   - Desmarca "Visible" para ocultar una función
+
+4. Zoom: Ajusta la distancia de cámara.
 """
         txt_tut.insert(tk.END, msg)
         txt_tut.config(state=tk.DISABLED)
@@ -228,27 +307,6 @@ class GraficadorApp:
         
         ttk.Button(frame_cred, text="Cerrar", command=top.destroy).pack(side=tk.BOTTOM, pady=20)
 
-    def load_preset(self, event):
-        name = self.combo_presets.get()
-        if name in self.presets:
-            data = self.presets[name]
-            
-            self.entry_x.delete(0, tk.END)
-            self.entry_x.insert(0, data["x"])
-            
-            self.entry_y.delete(0, tk.END)
-            self.entry_y.insert(0, data["y"])
-            
-            self.entry_z.delete(0, tk.END)
-            self.entry_z.insert(0, data["z"])
-            
-            self.current_u_range = data["u_range"]
-            self.current_v_range = data["v_range"]
-            
-            self.lbl_desc.config(text=data["desc"])
-            
-            self.plot_graph()
-
     def set_view(self, elev, azim):
         self.ax.view_init(elev=elev, azim=azim)
         self.canvas.draw()
@@ -256,44 +314,54 @@ class GraficadorApp:
     def plot_graph(self):
         R = self.r_major_val.get()
         r = self.r_minor_val.get()
-        
-        eq_x = self.entry_x.get()
-        eq_y = self.entry_y.get()
-        eq_z = self.entry_z.get()
 
         try:
-            # Evaluar rangos dinamicamente si dependen de R (ej. Helicoidal)
-            u_start_val, u_end_val = self.current_u_range
-            v_start_val, v_end_val = self.current_v_range
-            
-            # Helper para resolver valor o variable 'R'
-            def resolve_limit(val, R):
-                if val == "R": return R
-                return val
-
-            u_start = resolve_limit(u_start_val, R)
-            u_end = resolve_limit(u_end_val, R)
-            v_start = resolve_limit(v_start_val, R)
-            v_end = resolve_limit(v_end_val, R)
-            
-            u = np.linspace(u_start, u_end, 70) # 70 pasos para equilibrio velocidad/calidad
-            v = np.linspace(v_start, v_end, 70)
-            u, v = np.meshgrid(u, v)
-
-            local_dict = {'np': np, 'u': u, 'v': v, 'R': R, 'r': r}
-
-            x = eval(eq_x, {"__builtins__": None}, local_dict)
-            y = eval(eq_y, {"__builtins__": None}, local_dict)
-            z = eval(eq_z, {"__builtins__": None}, local_dict)
-
-            # Guardar vista
+            # Guardar vista actual
             elev = self.ax.elev
             azim = self.ax.azim
 
+            # Limpiar gráfico
             self.ax.clear()
-            self.ax.plot_surface(x, y, z, cmap='viridis', edgecolor='none', alpha=0.9)
-            
-            # Restaurar
+
+            # Graficar cada capa visible
+            for layer in self.function_layers:
+                if not layer['visible'].get():
+                    continue
+
+                eq_x = layer['entry_x'].get()
+                eq_y = layer['entry_y'].get()
+                eq_z = layer['entry_z'].get()
+
+                if not eq_x or not eq_y or not eq_z:
+                    continue
+
+                # Resolver rangos
+                u_start_val, u_end_val = layer['u_range']
+                v_start_val, v_end_val = layer['v_range']
+                
+                def resolve_limit(val, R):
+                    if val == "R": return R
+                    return val
+
+                u_start = resolve_limit(u_start_val, R)
+                u_end = resolve_limit(u_end_val, R)
+                v_start = resolve_limit(v_start_val, R)
+                v_end = resolve_limit(v_end_val, R)
+                
+                u = np.linspace(u_start, u_end, 50)
+                v = np.linspace(v_start, v_end, 50)
+                u, v = np.meshgrid(u, v)
+
+                local_dict = {'np': np, 'u': u, 'v': v, 'R': R, 'r': r}
+
+                x = eval(eq_x, {"__builtins__": None}, local_dict)
+                y = eval(eq_y, {"__builtins__": None}, local_dict)
+                z = eval(eq_z, {"__builtins__": None}, local_dict)
+
+                # Graficar superficie con color de la capa
+                self.ax.plot_surface(x, y, z, cmap=layer['color'], edgecolor='none', alpha=0.8)
+
+            # Restaurar vista
             self.ax.view_init(elev=elev, azim=azim)
             self.update_axes_visibility()
             self.canvas.draw()
@@ -311,30 +379,33 @@ class GraficadorApp:
             self.ax.set_xlabel('X')
             self.ax.set_ylabel('Y')
             self.ax.set_zlabel('Z')
-            
-            # Auto-scale visual
-            try:
-                self.ax.set_box_aspect([1,1,1])
-                # Limites ajustados para centrar la figura
-                mins = np.array([self.ax.get_xlim3d()[0], self.ax.get_ylim3d()[0], self.ax.get_zlim3d()[0]])
-                maxs = np.array([self.ax.get_xlim3d()[1], self.ax.get_ylim3d()[1], self.ax.get_zlim3d()[1]])
-                centers = (maxs + mins) / 2
-                ranges = maxs - mins
-                max_range = max(ranges)
-                
-                # Aplicar Zoom
-                zoom = self.zoom_val.get()
-                if zoom <= 0: zoom = 0.1
-                
-                plot_radius = (max_range/2) / zoom
-
-                self.ax.set_xlim3d(centers[0] - plot_radius, centers[0] + plot_radius)
-                self.ax.set_ylim3d(centers[1] - plot_radius, centers[1] + plot_radius)
-                self.ax.set_zlim3d(centers[2] - plot_radius, centers[2] + plot_radius)
-            except:
-                pass
         else:
             self.ax.set_axis_off()
+
+        # --- Lógica de Aspecto y Zoom (Siempre activa) ---
+        try:
+            # 1. Forzar Aspecto Cúbico
+            self.ax.set_box_aspect([1, 1, 1])
+
+            # 2. Centrar la figura
+            mins = np.array([self.ax.get_xlim3d()[0], self.ax.get_ylim3d()[0], self.ax.get_zlim3d()[0]])
+            maxs = np.array([self.ax.get_xlim3d()[1], self.ax.get_ylim3d()[1], self.ax.get_zlim3d()[1]])
+            centers = (maxs + mins) / 2
+            ranges = maxs - mins
+            max_range = max(ranges)
+
+            plot_radius = max_range / 2
+            self.ax.set_xlim3d(centers[0] - plot_radius, centers[0] + plot_radius)
+            self.ax.set_ylim3d(centers[1] - plot_radius, centers[1] + plot_radius)
+            self.ax.set_zlim3d(centers[2] - plot_radius, centers[2] + plot_radius)
+
+            # 3. Aplicar Zoom de Cámara
+            zoom_factor = self.zoom_val.get()
+            if zoom_factor <= 0.1: zoom_factor = 0.1
+            self.ax.dist = 10 / zoom_factor
+            
+        except Exception as e:
+            pass
 
     def save_plot(self):
         file_path = filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG files", "*.png")])
