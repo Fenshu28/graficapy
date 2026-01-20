@@ -82,7 +82,7 @@ class GraficadorApp:
         header_frame = ttk.Frame(control_frame)
         header_frame.pack(fill=tk.X, pady=(0, 10))
         ttk.Label(header_frame, text="Graficador 3D", font=("Arial", 14, "bold")).pack(side=tk.LEFT)
-        ttk.Button(header_frame, text="?", width=3, command=self.show_tutorial).pack(side=tk.RIGHT)
+        ttk.Button(header_frame, text="?", width=3, command=self.show_help_window).pack(side=tk.RIGHT)
 
         # -- Sección de Presets --
         ttk.Label(control_frame, text="Seleccionar Figura:", font=("Arial", 10, "bold")).pack(anchor="w")
@@ -105,6 +105,10 @@ class GraficadorApp:
         self.r_minor_val = tk.DoubleVar(value=1.0)
         self.create_slider(control_frame, "Radio / Escala (R)", self.r_major_val, 0.1, 10.0)
         self.create_slider(control_frame, "Grosor / Detalle (r)", self.r_minor_val, 0.1, 5.0)
+
+        # -- Zoom --
+        self.zoom_val = tk.DoubleVar(value=1.0) # 1.0 = 100%
+        self.create_slider(control_frame, "Zoom", self.zoom_val, 0.2, 3.0)
 
         separator2 = ttk.Separator(control_frame, orient='horizontal')
         separator2.pack(fill='x', pady=15)
@@ -172,31 +176,57 @@ class GraficadorApp:
         entry.pack(fill=tk.X)
         return entry
 
-    def show_tutorial(self):
-        msg = """
-        COMO USAR EL GRAFICADOR PARAMÉTRICO:
+    def show_help_window(self):
+        top = tk.Toplevel(self.root)
+        top.title("Ayuda")
+        top.geometry("500x400")
+        
+        notebook = ttk.Notebook(top)
+        notebook.pack(expand=True, fill='both', padx=10, pady=10)
+        
+        # --- Pestaña Tutorial ---
+        frame_tut = ttk.Frame(notebook)
+        notebook.add(frame_tut, text='Tutorial')
+        
+        txt_tut = tk.Text(frame_tut, wrap=tk.WORD, padx=10, pady=10, bg="#f0f0f0", relief="flat")
+        txt_tut.pack(expand=True, fill='both')
+        msg = """COMO USAR EL GRAFICADOR PARAMÉTRICO:
 
-        1. Ecuaciones Paramétricas:
-           Las superficies 3D se definen mediante 3 funciones x, y, z
-           que dependen de dos parámetros: u y v.
-           
-           Imagina que 'u' y 'v' son coordenadas en una hoja de papel plana (2D),
-           y las ecuaciones nos dicen cómo doblar esa hoja en el espacio 3D.
+1. Ecuaciones Paramétricas:
+   Las superficies 3D se definen mediante 3 funciones x, y, z
+   que dependen de dos parámetros: u y v.
 
-        2. Variables Disponibles:
-           - u, v : Las coordenadas que recorren la superficie.
-           - R : Controlado por el primer slider (Radio General).
-           - r : Controlado por el segundo slider (Detalle/Grosor).
-           - np : Librería Numpy (np.sin, np.cos, np.sqrt, etc.)
+2. Variables Disponibles:
+   - u, v : Las coordenadas que recorren la superficie.
+   - R : Slider Radio General.
+   - r : Slider Detalle/Grosor.
+   - np : Librería Numpy (np.sin, np.cos, etc.)
 
-        3. Ejemplo Cinta de Möbius:
-           Topológicamente tiene una sola cara.
-           Se crea tomando una tira y girándola 180 grados antes de unirla.
-           
-           Prueba cambiando los sliders para ver como cambia el ancho (v)
-           o el radio del bucle (R).
-        """
-        messagebox.showinfo("Tutorial Rápido", msg)
+3. Controles:
+   - Zoom: Mueve el slider para acercar/alejar.
+   - Vistas: Presionar botones para rotar cámara.
+   - Presets: Elige figuras predefinidas.
+"""
+        txt_tut.insert(tk.END, msg)
+        txt_tut.config(state=tk.DISABLED)
+
+        # --- Pestaña Créditos ---
+        frame_cred = ttk.Frame(notebook)
+        notebook.add(frame_cred, text='Créditos')
+        
+        lbl_cred = ttk.Label(frame_cred, text="Desarrollado por:", font=("Arial", 12, "bold"), anchor="center")
+        lbl_cred.pack(pady=(40, 10))
+        
+        lbl_name = ttk.Label(frame_cred, text="Cristopher Alexis Zarate Valencia", font=("Arial", 12), anchor="center")
+        lbl_name.pack(pady=5)
+        
+        lbl_deg = ttk.Label(frame_cred, text="Licenciatura en Informática", font=("Arial", 10, "italic"), anchor="center")
+        lbl_deg.pack(pady=5)
+        
+        lbl_email = ttk.Label(frame_cred, text="fenshu28@gmail.com", font=("Arial", 10), foreground="blue", anchor="center")
+        lbl_email.pack(pady=20)
+        
+        ttk.Button(frame_cred, text="Cerrar", command=top.destroy).pack(side=tk.BOTTOM, pady=20)
 
     def load_preset(self, event):
         name = self.combo_presets.get()
@@ -292,9 +322,15 @@ class GraficadorApp:
                 ranges = maxs - mins
                 max_range = max(ranges)
                 
-                self.ax.set_xlim3d(centers[0] - max_range/2, centers[0] + max_range/2)
-                self.ax.set_ylim3d(centers[1] - max_range/2, centers[1] + max_range/2)
-                self.ax.set_zlim3d(centers[2] - max_range/2, centers[2] + max_range/2)
+                # Aplicar Zoom
+                zoom = self.zoom_val.get()
+                if zoom <= 0: zoom = 0.1
+                
+                plot_radius = (max_range/2) / zoom
+
+                self.ax.set_xlim3d(centers[0] - plot_radius, centers[0] + plot_radius)
+                self.ax.set_ylim3d(centers[1] - plot_radius, centers[1] + plot_radius)
+                self.ax.set_zlim3d(centers[2] - plot_radius, centers[2] + plot_radius)
             except:
                 pass
         else:
