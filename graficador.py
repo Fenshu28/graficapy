@@ -162,7 +162,8 @@ class GraficadorApp:
 
         # Agregar 2 funciones por defecto
         self.add_function_layer(preset="Toro (Donut)")
-        self.add_function_layer(preset="Esfera", scale_factor=0.5)
+        # Esfera desplazada hacia arriba para visibilidad
+        self.add_function_layer(preset="Esfera", scale_factor=0.6, z_offset=3.5)
         
         # Graficar inicial
         self.plot_graph()
@@ -176,7 +177,7 @@ class GraficadorApp:
         scale.pack(fill=tk.X)
         return scale
 
-    def add_function_layer(self, preset=None, scale_factor=1.0):
+    def add_function_layer(self, preset=None, scale_factor=1.0, z_offset=0.0):
         layer_index = len(self.function_layers)
         color = self.layer_colors[layer_index % len(self.layer_colors)]
         
@@ -201,9 +202,8 @@ class GraficadorApp:
         if preset and preset in self.presets:
             data = self.presets[preset]
             
-            # Aplicar scale_factor si es diferente de 1
+            # Aplicar scale_factor y z_offset
             if scale_factor != 1.0:
-                # Para esfera pequeña, modificamos R
                 x_eq = data["x"].replace("R", f"({scale_factor}*R)")
                 y_eq = data["y"].replace("R", f"({scale_factor}*R)")
                 z_eq = data["z"].replace("R", f"({scale_factor}*R)")
@@ -211,6 +211,10 @@ class GraficadorApp:
                 x_eq = data["x"]
                 y_eq = data["y"]
                 z_eq = data["z"]
+            
+            # Aplicar desplazamiento en Z si existe
+            if z_offset != 0.0:
+                z_eq = f"({z_eq}) + {z_offset}"
             
             entry_x.insert(0, x_eq)
             entry_y.insert(0, y_eq)
@@ -349,9 +353,9 @@ class GraficadorApp:
                 v_start = resolve_limit(v_start_val, R)
                 v_end = resolve_limit(v_end_val, R)
                 
-                # Resolución reducida para mejor rendimiento de rotación
-                u = np.linspace(u_start, u_end, 35)
-                v = np.linspace(v_start, v_end, 35)
+                # Resolución reducida para mejor rendimiento (25x25 = 625 puntos)
+                u = np.linspace(u_start, u_end, 25)
+                v = np.linspace(v_start, v_end, 25)
                 u, v = np.meshgrid(u, v)
 
                 local_dict = {'np': np, 'u': u, 'v': v, 'R': R, 'r': r}
@@ -360,8 +364,8 @@ class GraficadorApp:
                 y = eval(eq_y, {"__builtins__": None}, local_dict)
                 z = eval(eq_z, {"__builtins__": None}, local_dict)
 
-                # Graficar superficie con color de la capa
-                self.ax.plot_surface(x, y, z, cmap=layer['color'], edgecolor='none', alpha=0.8)
+                # Graficar superficie con color de la capa (sin antialiasing para mejor rendimiento)
+                self.ax.plot_surface(x, y, z, cmap=layer['color'], edgecolor='none', alpha=0.8, antialiased=False)
 
             # Restaurar vista
             self.ax.view_init(elev=elev, azim=azim)
